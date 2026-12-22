@@ -167,12 +167,13 @@ const chartOptions = {
                         <div v-for="row in performanceDue" :key="row.task.id" class="rounded-md border px-3 py-2 text-sm">
                             <div class="font-medium">{{ row.machine.asset_number }} – {{ row.machine.name }}</div>
                             <div class="text-xs text-muted-foreground">{{ row.task.description }}</div>
-                            <div class="mt-1 flex items-center gap-2">
+                            <div v-if="row.progress_percent !== null" class="mt-1 flex items-center gap-2">
                                 <div class="h-1.5 flex-1 overflow-hidden rounded-full bg-muted">
-                                    <div class="h-full rounded-full" :class="(row.progress_percent ?? 0) >= 100 ? 'bg-red-500' : 'bg-amber-500'" :style="{ width: Math.min(100, row.progress_percent ?? 0) + '%' }"></div>
+                                    <div class="h-full rounded-full" :class="row.progress_percent >= 100 ? 'bg-red-500' : 'bg-amber-500'" :style="{ width: Math.min(100, row.progress_percent) + '%' }"></div>
                                 </div>
-                                <span class="text-xs font-medium">{{ row.progress_percent ?? '–' }}%</span>
+                                <span class="text-xs font-medium">{{ row.progress_percent }}%</span>
                             </div>
+                            <p v-else class="mt-1 text-xs text-amber-600 dark:text-amber-400">még nem végezték el / nincs leolvasás</p>
                         </div>
                         <p v-if="!performanceDue.length" class="text-sm text-muted-foreground">Nincs esedékes teljesítményciklusú teendő.</p>
                     </div>

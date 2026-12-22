@@ -36,16 +36,18 @@ class DashboardController extends Controller
             ->get();
 
         // elmúlt 12 hónap hibaszám- és állásidő-statisztikája havi bontásban
+        // (adatbázis-független csoportosítás: a havi bontás PHP-ban készül)
         $monthlyStats = WorkOrder::where('work_date', '>=', $today->copy()->subMonths(11)->startOfMonth())
-            ->select(
-                DB::raw("DATE_FORMAT(work_date, '%Y-%m') as month"),
-                DB::raw("SUM(CASE WHEN type = 'unplanned' THEN 1 ELSE 0 END) as failures"),
-                DB::raw('SUM(downtime_minutes) as downtime'),
-                DB::raw("SUM(CASE WHEN type = 'pm' THEN 1 ELSE 0 END) as pm_count")
-            )
-            ->groupBy('month')
-            ->orderBy('month')
-            ->get();
+            ->get(['work_date', 'type', 'downtime_minutes'])
+            ->groupBy(fn ($order) => $order->work_date->format('Y-m'))
+            ->map(fn ($rows, $month) => [
+                'month' => $month,
+                'failures' => $rows->where('type', 'unplanned')->count(),
+                'downtime' => (int) $rows->sum('downtime_minutes'),
+                'pm_count' => $rows->where('type', 'pm')->count(),
+            ])
+            ->sortKeys()
+            ->values();
 
         $dueList = $dueService->dueList();
 

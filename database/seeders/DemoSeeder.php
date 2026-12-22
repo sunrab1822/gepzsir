@@ -116,7 +116,7 @@ class DemoSeeder extends Seeder
         // Alkatrészek
         $parts = [
             ['item_number' => 'SZ-0001', 'name' => 'Ékszíj 13x1450', 'unit' => 'db', 'unit_price' => 1442, 'currency' => 'HUF', 'stock' => 8, 'reorder_level' => 3, 'stock_controlled' => true, 'storage_location' => 'A-01-01'],
-            ['item_number' => 'SZ-0002', 'name' => 'Hidraulika szűrőbetét HF-6177', 'unit' => 'db', 'unit_price' => 8900, 'currency' => 'HUF', 'stock' => 2, 'reorder_level' => 2, 'stock_controlled' => true, 'storage_location' => 'A-01-02'],
+            ['item_number' => 'SZ-0002', 'name' => 'Hidraulika szűrőbetét HF-6177', 'unit' => 'db', 'unit_price' => 8900, 'currency' => 'HUF', 'stock' => 1, 'reorder_level' => 2, 'stock_controlled' => true, 'storage_location' => 'A-01-02'],
             ['item_number' => 'SZ-0003', 'name' => 'Levegőszűrő betét C-14200', 'unit' => 'db', 'unit_price' => 6200, 'currency' => 'HUF', 'stock' => 5, 'reorder_level' => 2, 'stock_controlled' => true, 'storage_location' => 'A-02-01'],
             ['item_number' => 'SZ-0004', 'name' => 'Kompresszorolaj 5L Roto-46', 'unit' => 'db', 'unit_price' => 18500, 'currency' => 'HUF', 'stock' => 3, 'reorder_level' => 1, 'stock_controlled' => true, 'storage_location' => 'B-01-01'],
             ['item_number' => 'SZ-0005', 'name' => 'Kenőzsír EP2 400g patron', 'unit' => 'db', 'unit_price' => 2100, 'currency' => 'HUF', 'stock' => 20, 'reorder_level' => 6, 'stock_controlled' => true, 'storage_location' => 'B-01-02'],
@@ -142,5 +142,104 @@ class DemoSeeder extends Seeder
             ['machine_id' => $compressor->id, 'part_id' => $partModels['SZ-0004']->id, 'requirement_type' => 'time', 'frequency_id' => $hy->id],
             ['quantity' => 1]
         );
+
+        $this->seedHistory([$lathe, $press, $compressor], $partModels);
+    }
+
+    /**
+     * Múltbeli munkalapok az elmúlt 12 hónapra, hogy a vezérlőpulton
+     * és a kiértékeléseken legyen értelmezhető adat.
+     *
+     * @param  Machine[]  $machines
+     */
+    private function seedHistory(array $machines, array $partModels): void
+    {
+        if (\App\Models\WorkOrder::count() > 0) {
+            return;
+        }
+
+        $user = \App\Models\User::first();
+        $employees = Employee::all();
+        $errorTypes = \App\Models\ErrorType::where('active', true)->get();
+        $actionTypes = \App\Models\ActionType::where('active', true)->get();
+        $parts = collect($partModels)->values();
+
+        if (! $user || $employees->isEmpty()) {
+            return;
+        }
+
+        // Soron kívüli javítások: gépenként havi 0-2 db, véletlenszerűen
+        foreach ($machines as $machine) {
+            for ($month = 0; $month < 12; $month++) {
+                $count = random_int(0, 2);
+                for ($i = 0; $i < $count; $i++) {
+                    $date = now()->subMonths($month)->subDays(random_int(0, 20));
+                    $workOrder = \App\Models\WorkOrder::create([
+                        'type' => 'unplanned',
+                        'machine_id' => $machine->id,
+                        'work_date' => $date->toDateString(),
+                        'employee_id' => $employees->random()->id,
+                        'repair_minutes' => random_int(20, 240),
+                        'downtime_minutes' => random_int(0, 180),
+                        'maintenance_kind' => 'Javítás',
+                        'error_type_id' => $errorTypes->isNotEmpty() ? $errorTypes->random()->id : null,
+                        'action_type_id' => $actionTypes->isNotEmpty() ? $actionTypes->random()->id : null,
+                        'description' => 'Demo meghibásodás javítása',
+                        'user_id' => $user->id,
+                    ]);
+
+                    if (random_int(0, 1)) {
+                        $part = $parts->random();
+                        $workOrder->parts()->create([
+                            'part_id' => $part->id,
+                            'quantity' => random_int(1, 2),
+                            'usage_type' => 'used',
+                            'ordered' => false,
+                            'received' => false,
+                        ]);
+                    }
+                }
+
+                // Tervezett (PM) karbantartás havonta 1 db
+                $pmDate = now()->subMonths($month)->subDays(random_int(0, 25));
+                $pmOrder = \App\Models\WorkOrder::create([
+                    'type' => 'pm',
+                    'machine_id' => $machine->id,
+                    'work_date' => $pmDate->toDateString(),
+                    'employee_id' => $employees->random()->id,
+                    'repair_minutes' => random_int(30, 120),
+                    'downtime_minutes' => 0,
+                    'maintenance_kind' => 'PM',
+                    'frequency_id' => Frequency::where('code', 'M')->first()?->id,
+                    'description' => 'Havi megelőző karbantartás',
+                    'user_id' => $user->id,
+                ]);
+                if (random_int(0, 1)) {
+                    $pmOrder->parts()->create([
+                        'part_id' => $parts->random()->id,
+                        'quantity' => 1,
+                        'usage_type' => 'used',
+                        'ordered' => false,
+                        'received' => false,
+                    ]);
+                }
+            }
+
+            // Számláló-leolvasások a teljesítményfüggő gépekhez: havi léptékben
+            $hasPerf = $machine->performanceTasks()->exists();
+            if ($hasPerf) {
+                $baseHours = random_int(2000, 6000);
+                foreach (range(12, 0) as $month) {
+                    $baseHours += random_int(60, 180);
+                    \App\Models\CounterReading::create([
+                        'machine_id' => $machine->id,
+                        'reading_date' => now()->subMonths($month)->endOfMonth()->toDateString(),
+                        'hours' => $baseHours,
+                        'user_id' => $user->id,
+                        'source' => 'manual',
+                    ]);
+                }
+            }
+        }
     }
 }
