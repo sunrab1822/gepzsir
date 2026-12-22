@@ -37,7 +37,7 @@ npm run build          # vagy fejlesztéshez: npm run dev
 php artisan serve
 ```
 
-Az alkalmazás: http://localhost:8000
+Az alkalmazás: http://localhost
 
 ## Demo bejelentkezés
 
