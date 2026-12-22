@@ -73,15 +73,17 @@ class AutoScheduleService
 
                     // Ha a hét foglalt egy ritkább gyakoriság miatt, az aktuális
                     // sűrűbb gyakoriság beleolvad abba (a ritkább karbantartás
-                    // tartalmazza a sűrűbb teendőket is), ezért külön tétel nem kell.
+                    // tartalmazza a sűrűbb teendőket is), ezért külön tétel nem kell –
+                    // viszont a teendők normaideje hozzáadódik a ritkább tételhez.
                     if (isset($occupiedWeeks[$weekIndex])) {
+                        ScheduleDraft::where('id', $occupiedWeeks[$weekIndex])
+                            ->increment('planned_minutes', $totalMinutes);
                         continue;
                     }
 
-                    $occupiedWeeks[$weekIndex] = true;
                     $week = $weeks[$weekIndex];
 
-                    ScheduleDraft::create([
+                    $draft = ScheduleDraft::create([
                         'machine_id' => $machine->id,
                         'frequency_id' => $frequency->id,
                         'year' => $week['year'],
@@ -89,6 +91,7 @@ class AutoScheduleService
                         'planned_minutes' => $totalMinutes,
                         'status' => 'draft',
                     ]);
+                    $occupiedWeeks[$weekIndex] = $draft->id;
                     $created++;
                 }
             }
