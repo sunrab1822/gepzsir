@@ -18,8 +18,11 @@ export interface NavItem {
 
 export interface SharedData {
     name: string;
-    quote: { message: string; author: string };
     auth: Auth;
+    flash: {
+        success?: string | null;
+        error?: string | null;
+    };
     ziggy: {
         location: string;
         url: string;
@@ -34,6 +37,8 @@ export interface User {
     name: string;
     email: string;
     avatar?: string;
+    roles: string[];
+    employee_id?: number | null;
     email_verified_at: string | null;
     created_at: string;
     updated_at: string;

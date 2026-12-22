@@ -1,0 +1,74 @@
+<?php
+
+namespace App\Http\Controllers;
+
+use App\Models\Machine;
+use App\Models\Part;
+use App\Models\ScheduleEntry;
+use App\Models\WorkOrder;
+use App\Services\PerformanceDueService;
+use Carbon\Carbon;
+use Illuminate\Support\Facades\DB;
+use Inertia\Inertia;
+use Inertia\Response;
+
+class DashboardController extends Controller
+{
+    /**
+     * Vezérlőpult: KPI-k, esedékes és lejárt munkák, statisztikák.
+     */
+    public function index(PerformanceDueService $dueService): Response
+    {
+        $today = Carbon::today();
+
+        $overdueEntries = ScheduleEntry::with(['machine', 'frequency', 'performanceTask'])
+            ->where('status', 'planned')
+            ->whereDate('date', '<', $today)
+            ->orderBy('date')
+            ->limit(10)
+            ->get();
+
+        $upcomingEntries = ScheduleEntry::with(['machine', 'frequency', 'performanceTask', 'employee'])
+            ->where('status', 'planned')
+            ->whereBetween('date', [$today, $today->copy()->addDays(7)])
+            ->orderBy('date')
+            ->limit(10)
+            ->get();
+
+        // elmúlt 12 hónap hibaszám- és állásidő-statisztikája havi bontásban
+        $monthlyStats = WorkOrder::where('work_date', '>=', $today->copy()->subMonths(11)->startOfMonth())
+            ->select(
+                DB::raw("DATE_FORMAT(work_date, '%Y-%m') as month"),
+                DB::raw("SUM(CASE WHEN type = 'unplanned' THEN 1 ELSE 0 END) as failures"),
+                DB::raw('SUM(downtime_minutes) as downtime'),
+                DB::raw("SUM(CASE WHEN type = 'pm' THEN 1 ELSE 0 END) as pm_count")
+            )
+            ->groupBy('month')
+            ->orderBy('month')
+            ->get();
+
+        $dueList = $dueService->dueList();
+
+        $reorderCount = Part::where('stock_controlled', true)
+            ->whereColumn('stock', '<', 'reorder_level')
+            ->where('on_order_qty', '<=', 0)
+            ->count();
+
+        return Inertia::render('Dashboard', [
+            'kpis' => [
+                'machine_count' => Machine::where('active', true)->count(),
+                'overdue_count' => ScheduleEntry::where('status', 'planned')->whereDate('date', '<', $today)->count(),
+                'today_count' => ScheduleEntry::where('status', 'planned')->whereDate('date', $today)->count(),
+                'week_count' => ScheduleEntry::where('status', 'planned')->whereBetween('date', [$today, $today->copy()->addDays(7)])->count(),
+                'performance_due_count' => $dueList->where('is_due', true)->count(),
+                'reorder_count' => $reorderCount,
+                'month_failures' => WorkOrder::where('type', 'unplanned')->where('work_date', '>=', $today->copy()->startOfMonth())->count(),
+                'month_downtime' => (int) WorkOrder::where('work_date', '>=', $today->copy()->startOfMonth())->sum('downtime_minutes'),
+            ],
+            'overdueEntries' => $overdueEntries,
+            'upcomingEntries' => $upcomingEntries,
+            'monthlyStats' => $monthlyStats,
+            'performanceDue' => $dueList->take(5),
+        ]);
+    }
+}
